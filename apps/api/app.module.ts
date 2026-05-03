@@ -3,6 +3,7 @@ import { GraphQLModule } from '@nestjs/graphql'
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo'
 import { join } from 'path'
 import { PrismaModule } from './prisma/prisma.module'
+import { OffersModule } from './graphql/resolvers/user/offers.module'
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { PrismaModule } from './prisma/prisma.module'
       sortSchema: true,
     }),
     PrismaModule,
+    OffersModule,
   ],
 })
 export class AppModule {}

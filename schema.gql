@@ -1,0 +1,86 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+type CashbackConfigurationDto {
+  CashbackConfigurationTiers: [CashbackTierDto!]!
+  eligibleCustomerTypes: [String!]!
+  endDate: DateTime
+  id: ID!
+  name: String!
+  startDate: DateTime
+}
+
+input CashbackPercentageInput {
+  max: Float
+  min: Float
+}
+
+type CashbackTierDto {
+  id: ID!
+  name: String!
+  percentage: Float!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type ExclusiveOfferDto {
+  description: String!
+  eligibleCustomerTypes: [String!]!
+  endDate: DateTime!
+  id: ID!
+  name: String!
+  startDate: DateTime!
+}
+
+type LoyaltyProgramDto {
+  LoyaltyTiers: [LoyaltyTierDto!]!
+  MerchantLoyaltyRewards: [LoyaltyRewardDto!]!
+  id: ID!
+  name: String!
+}
+
+type LoyaltyRewardDto {
+  id: ID!
+  name: String!
+}
+
+type LoyaltyTierDto {
+  id: ID!
+  minCustomerType: String!
+  name: String!
+}
+
+type MerchantDto {
+  LoyaltyProgram: LoyaltyProgramDto
+  businessName: String!
+  category: String!
+  id: ID!
+}
+
+input OffersInput {
+  category: String
+  percentage: CashbackPercentageInput
+  search: String
+}
+
+type OffersResult {
+  outlets: [OutletDto!]!
+  total: Float!
+}
+
+type OutletDto {
+  CashbackConfigurations: [CashbackConfigurationDto!]!
+  ExclusiveOffers: [ExclusiveOfferDto!]!
+  Merchant: MerchantDto!
+  description: String
+  id: ID!
+  name: String!
+}
+
+type Query {
+  offers(input: OffersInput): OffersResult!
+}
