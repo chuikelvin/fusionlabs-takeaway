@@ -19,6 +19,12 @@ export class OffersInput {
 
   @Field(() => CashbackPercentageInput, { nullable: true })
   percentage?: CashbackPercentageInput
+
+  @Field(() => Float, { nullable: true, defaultValue: 1 })
+  page?: number
+
+  @Field(() => Float, { nullable: true, defaultValue: 20 })
+  limit?: number
 }
 
 @ObjectType()
@@ -163,4 +169,10 @@ export class OffersResult {
 
   @Field()
   total!: number
+
+  @Field()
+  page!: number
+
+  @Field()
+  limit!: number
 }
