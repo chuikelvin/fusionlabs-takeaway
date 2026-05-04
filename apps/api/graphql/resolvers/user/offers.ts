@@ -1,14 +1,15 @@
 import { Resolver, Query, Args, Context } from '@nestjs/graphql'
 import { PrismaService } from '../../../prisma/prisma.service'
-import {
-  buildOfferEligibilityConditions,
-  buildOfferFilters,
-} from './helpers/offers/filters'
+import { EligibilityService } from '../../../eligibility/eligibility.service'
+import { buildOfferFiltersFromIds } from './helpers/offers/filters'
 import { OffersInput, OffersResult } from './helpers/offers/types'
 
 @Resolver()
 export class OffersResolver {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly eligibility: EligibilityService,
+  ) {}
 
   @Query(() => OffersResult)
   async offers(
@@ -16,30 +17,30 @@ export class OffersResolver {
     @Context() ctx: { userId: string },
   ): Promise<OffersResult> {
     const now = new Date()
-    const { search, category, percentage } = input
+    const { search, category, percentage, page = 1, limit = 20 } = input
 
-    // Step 1: Fetch the authenticated user's customer types and build eligibility conditions
-    const { cashbackEligibility, exclusiveOfferEligibility, loyaltyProgramEligibility } =
-      await buildOfferEligibilityConditions({
-        prisma: this.prisma,
-        authSession: { userId: ctx.userId },
-      })
+    const entries = await this.eligibility.getCachedEligibility(ctx.userId)
 
-    // Step 2: Build the full where clause and execute the query
-    const where = buildOfferFilters({
+    const cashbackIds = entries.filter((e) => e.offerType === 'Cashback').map((e) => e.offerId)
+    const exclusiveIds = entries.filter((e) => e.offerType === 'Exclusive').map((e) => e.offerId)
+    const loyaltyIds = entries.filter((e) => e.offerType === 'Loyalty').map((e) => e.offerId)
+
+    const where = buildOfferFiltersFromIds({
       prisma: this.prisma,
       now,
       search,
       category,
       percentage,
-      cashbackEligibility,
-      exclusiveOfferEligibility,
-      loyaltyProgramEligibility,
+      cashbackIds,
+      exclusiveIds,
+      loyaltyIds,
     })
 
     const [outlets, total] = await Promise.all([
       this.prisma.outlet.findMany({
         where,
+        skip: (page - 1) * limit,
+        take: limit,
         include: {
           Merchant: {
             include: {
@@ -71,6 +72,6 @@ export class OffersResolver {
       this.prisma.outlet.count({ where }),
     ])
 
-    return { outlets: outlets as any, total }
+    return { outlets: outlets as any, total, page, limit }
   }
 }
