@@ -11,6 +11,9 @@ import { OffersModule } from './graphql/resolvers/user/offers.module'
       driver: ApolloDriver,
       autoSchemaFile: join(process.cwd(), 'schema.gql'),
       sortSchema: true,
+      context: ({ req }: { req: { headers: Record<string, string> } }) => ({
+        userId: req.headers['x-user-id'],
+      }),
     }),
     PrismaModule,
     OffersModule,
