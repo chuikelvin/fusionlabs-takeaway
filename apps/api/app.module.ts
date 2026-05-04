@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { GraphQLModule } from '@nestjs/graphql'
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo'
+import { ScheduleModule } from '@nestjs/schedule'
 import { join } from 'path'
 import { PrismaModule } from './prisma/prisma.module'
 import { OffersModule } from './graphql/resolvers/user/offers.module'
@@ -18,6 +19,7 @@ import { EligibilityModule } from './eligibility/eligibility.module'
         userId: req.headers['x-user-id'],
       }),
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
     QueueModule,
