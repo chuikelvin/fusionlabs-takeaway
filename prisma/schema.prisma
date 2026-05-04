@@ -113,6 +113,21 @@ model CustomerType {
   Merchant    Merchant @relation(fields: [merchantId], references: [id])
 }
 
+// Pre-computed eligibility — one row per user/offer pair.
+// Eliminates the per-request OR explosion in the offers resolver.
+model UserOfferEligibility {
+  id         String   @id
+  userId     String
+  offerId    String
+  offerType  String   // 'Cashback' | 'Exclusive' | 'Loyalty'
+  merchantId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@unique([userId, offerId, offerType])
+}
+
 // Review model
 model Review {
   id          String   @id
