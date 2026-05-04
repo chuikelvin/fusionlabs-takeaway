@@ -1,10 +1,24 @@
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
+import { Redis } from 'ioredis'
 import { PrismaService } from '../prisma/prisma.service'
+import { REDIS_CLIENT } from '../redis/redis.module'
 import { ORDERED_CUSTOMER_TYPES } from '../graphql/resolvers/user/helpers/offers/filters'
+
+const CACHE_TTL_SECONDS = 3600
+const cacheKey = (userId: string) => `eligibility:${userId}`
+
+export interface EligibilityEntry {
+  offerId: string
+  offerType: string
+  merchantId: string
+}
 
 @Injectable()
 export class EligibilityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+  ) {}
 
   async computeAndStoreEligibility(userId: string): Promise<void> {
     const customerTypes = await this.prisma.customerType.findMany({
@@ -80,6 +94,32 @@ export class EligibilityService {
         })),
       }),
     ])
+
+    await this.redis.set(cacheKey(userId), JSON.stringify(eligible), 'EX', CACHE_TTL_SECONDS)
+  }
+
+  async getCachedEligibility(userId: string): Promise<EligibilityEntry[]> {
+    // 1. Redis
+    const cached = await this.redis.get(cacheKey(userId))
+    if (cached) return JSON.parse(cached) as EligibilityEntry[]
+
+    // 2. DB
+    const rows = await this.prisma.userOfferEligibility.findMany({
+      where: { userId },
+      select: { offerId: true, offerType: true, merchantId: true },
+    })
+    if (rows.length > 0) {
+      await this.redis.set(cacheKey(userId), JSON.stringify(rows), 'EX', CACHE_TTL_SECONDS)
+      return rows
+    }
+
+    // 3. Cold start — compute, persist, and cache
+    await this.computeAndStoreEligibility(userId)
+    const fresh = await this.prisma.userOfferEligibility.findMany({
+      where: { userId },
+      select: { offerId: true, offerType: true, merchantId: true },
+    })
+    return fresh
   }
 
   private isTypeEligible(
