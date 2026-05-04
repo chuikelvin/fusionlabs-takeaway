@@ -63,12 +63,16 @@ type MerchantDto {
 
 input OffersInput {
   category: String
+  limit: Float = 20
+  page: Float = 1
   percentage: CashbackPercentageInput
   search: String
 }
 
 type OffersResult {
+  limit: Float!
   outlets: [OutletDto!]!
+  page: Float!
   total: Float!
 }
 
