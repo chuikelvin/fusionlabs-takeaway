@@ -1,4 +1,5 @@
 import { Resolver, Query, Args, Context } from '@nestjs/graphql'
+import { UnauthorizedException } from '@nestjs/common'
 import { PrismaService } from '../../../prisma/prisma.service'
 import { EligibilityService } from '../../../eligibility/eligibility.service'
 import { buildOfferFiltersFromIds } from './helpers/offers/filters'
@@ -16,6 +17,8 @@ export class OffersResolver {
     @Args('input', { nullable: true }) input: OffersInput = {},
     @Context() ctx: { userId: string },
   ): Promise<OffersResult> {
+    if (!ctx.userId) throw new UnauthorizedException('x-user-id header is required')
+
     const now = new Date()
     const { search, category, percentage, page = 1, limit = 20 } = input
 
