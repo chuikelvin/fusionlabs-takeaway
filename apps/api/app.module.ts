@@ -4,6 +4,9 @@ import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo'
 import { join } from 'path'
 import { PrismaModule } from './prisma/prisma.module'
 import { OffersModule } from './graphql/resolvers/user/offers.module'
+import { RedisModule } from './redis/redis.module'
+import { QueueModule } from './queue/queue.module'
+import { EligibilityModule } from './eligibility/eligibility.module'
 
 @Module({
   imports: [
@@ -16,6 +19,9 @@ import { OffersModule } from './graphql/resolvers/user/offers.module'
       }),
     }),
     PrismaModule,
+    RedisModule,
+    QueueModule,
+    EligibilityModule,
     OffersModule,
   ],
 })
