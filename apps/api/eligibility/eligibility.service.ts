@@ -60,8 +60,12 @@ export class EligibilityService {
     }
 
     for (const ex of exclusives) {
-      if (ex.merchantId && this.isTypeEligible(ex.eligibleCustomerTypes, ex.merchantId, userMerchantIds, typeByMerchant)) {
-        eligible.push({ offerId: ex.id, offerType: 'Exclusive', merchantId: ex.merchantId })
+      const isEligible =
+        ex.merchantId === null
+          ? ex.eligibleCustomerTypes.includes('All') || ex.eligibleCustomerTypes.includes('NonCustomer')
+          : this.isTypeEligible(ex.eligibleCustomerTypes, ex.merchantId, userMerchantIds, typeByMerchant)
+      if (isEligible) {
+        eligible.push({ offerId: ex.id, offerType: 'Exclusive', merchantId: ex.merchantId ?? '' })
       }
     }
 
