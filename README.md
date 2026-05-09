@@ -4,9 +4,9 @@ NestJS + GraphQL + Prisma backend service.
 
 ## Prerequisites
 
+- [Docker](https://www.docker.com/) (for PostgreSQL and Redis)
 - [Node.js](https://nodejs.org/) v18+
 - [npm](https://www.npmjs.com/) v9+
-- [PostgreSQL](https://www.postgresql.org/) v14+
 
 ## Setup
 
@@ -16,27 +16,34 @@ NestJS + GraphQL + Prisma backend service.
 npm install
 ```
 
-### 2. Configure environment variables
+### 2. Start services (PostgreSQL + Redis)
 
-Copy the example env file and fill in your values:
+```bash
+docker compose up -d
+```
+
+### 3. Configure environment variables
 
 ```bash
 cp .env.example .env
 ```
 
-Open `.env` and set your PostgreSQL connection string:
+The default `.env` values work with the Docker services above:
 
 ```env
-DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/fusionlabs?schema=public"
-PORT=3000
+DATABASE_URL=postgresql://fusionlabs:fusionlabs@localhost:5432/fusionlabs?schema=public
+REDIS_HOST=localhost
+REDIS_PORT=6379
 ```
 
 | Variable       | Required | Default | Description                          |
 |----------------|----------|---------|--------------------------------------|
 | `DATABASE_URL` | Yes      | —       | PostgreSQL connection string         |
+| `REDIS_HOST`   | Yes      | —       | Redis host                           |
+| `REDIS_PORT`   | Yes      | —       | Redis port                           |
 | `PORT`         | No       | `3000`  | Port the HTTP server listens on      |
 
-### 3. Set up the database
+### 4. Set up the database
 
 Run Prisma migrations to create the schema:
 
@@ -50,7 +57,7 @@ Seed the database with test data:
 npx prisma db seed
 ```
 
-### 4. Generate the Prisma client
+### 5. Generate the Prisma client
 
 ```bash
 npx prisma generate
@@ -77,16 +84,64 @@ The GraphQL playground is available at `http://localhost:3000/graphql`.
 Requests that require user context must include the following header:
 
 ```
-x-user-id: <user-id>
+{
+  "x-user-id": "user-kelvin-0703719594"
+}
 ```
+
+(VIP at KFC, Regular at Carrefour, New at Shell; NonCustomer elsewhere. Other seeded users: `user-frank`, `user-alice`, `user-bob`, `user-carol`, `user-dave`, `user-eve`, `user-grace`, `user-henry`.)
+
+### Example Query
+
+```graphql
+query GetOffers {
+  offers(input: { page: 1, limit: 10 }) {
+    outlets {
+      id
+      name
+      description
+      Merchant {
+        businessName
+        category
+        LoyaltyProgram {
+          name
+          LoyaltyTiers {
+            name
+            minCustomerType
+          }
+        }
+      }
+      CashbackConfigurations {
+        name
+        eligibleCustomerTypes
+        CashbackConfigurationTiers {
+          name
+          percentage
+        }
+      }
+      ExclusiveOffers {
+        name
+        description
+        startDate
+        endDate
+      }
+    }
+    total
+    page
+    limit
+  }
+}
+```
+
+Optional filters: `search`, `category`, `percentage` (`min`/`max`).
 
 ## Redis
 
-A Redis instance is required for caching eligibility results. See `.env.example` for configuration:
+A Redis instance is required for caching eligibility results. Configured via `.env`:
 
 ```env
-REDIS_HOST="localhost"
-REDIS_PORT="6379"
+REDIS_HOST=localhost
+REDIS_PORT=6379
 ```
 
 ## Testing
