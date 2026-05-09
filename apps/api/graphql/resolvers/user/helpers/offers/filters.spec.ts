@@ -127,4 +127,32 @@ describe('buildOfferFiltersFromIds', () => {
     const tierWhere = where.OR[0].CashbackConfigurations.some.CashbackConfigurationTiers.some
     expect(tierWhere.percentage).toMatchObject({ gte: 5, lte: 10 })
   })
+
+  it('applies percentage filter with min only', () => {
+    const where = buildOfferFiltersFromIds({
+      prisma, now,
+      cashbackIds: ['cb-1'],
+      exclusiveIds: [],
+      loyaltyIds: [],
+      percentage: { min: 5 },
+    }) as any
+
+    const tierWhere = where.OR[0].CashbackConfigurations.some.CashbackConfigurationTiers.some
+    expect(tierWhere.percentage).toMatchObject({ gte: 5 })
+    expect(tierWhere.percentage).not.toHaveProperty('lte')
+  })
+
+  it('applies percentage filter with max only', () => {
+    const where = buildOfferFiltersFromIds({
+      prisma, now,
+      cashbackIds: ['cb-1'],
+      exclusiveIds: [],
+      loyaltyIds: [],
+      percentage: { max: 10 },
+    }) as any
+
+    const tierWhere = where.OR[0].CashbackConfigurations.some.CashbackConfigurationTiers.some
+    expect(tierWhere.percentage).toMatchObject({ lte: 10 })
+    expect(tierWhere.percentage).not.toHaveProperty('gte')
+  })
 })

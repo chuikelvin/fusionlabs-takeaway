@@ -7,7 +7,13 @@ const config: Config = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.test.json' }],
   },
-  collectCoverageFrom: ['apps/**/*.ts'],
+  collectCoverageFrom: [
+    'apps/**/*.ts',
+    '!apps/**/*.spec.ts',
+    '!apps/**/*.module.ts',
+    '!apps/**/main.ts',
+    '!apps/**/types.ts',
+  ],
   testEnvironment: 'node',
 }
 
