@@ -77,8 +77,56 @@ The GraphQL playground is available at `http://localhost:3000/graphql`.
 Requests that require user context must include the following header:
 
 ```
-x-user-id: <user-id>
+{
+  "x-user-id": "user-kelvin-0703719594"
+}
 ```
+
+(VIP at KFC, Regular at Carrefour, New at Shell; NonCustomer elsewhere. Other seeded users: `user-frank`, `user-alice`, `user-bob`, `user-carol`, `user-dave`, `user-eve`, `user-grace`, `user-henry`.)
+
+### Example Query
+
+```graphql
+query GetOffers {
+  offers(input: { page: 1, limit: 10 }) {
+    outlets {
+      id
+      name
+      description
+      Merchant {
+        businessName
+        category
+        LoyaltyProgram {
+          name
+          LoyaltyTiers {
+            name
+            minCustomerType
+          }
+        }
+      }
+      CashbackConfigurations {
+        name
+        eligibleCustomerTypes
+        CashbackConfigurationTiers {
+          name
+          percentage
+        }
+      }
+      ExclusiveOffers {
+        name
+        description
+        startDate
+        endDate
+      }
+    }
+    total
+    page
+    limit
+  }
+}
+```
+
+Optional filters: `search`, `category`, `percentage` (`min`/`max`).
 
 ## Redis
 
