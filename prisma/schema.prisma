@@ -106,11 +106,14 @@ model LoyaltyTier {
 
 // CustomerType tracks user's relationship with merchants
 model CustomerType {
-  id          String   @id
-  userId      String
-  merchantId  String
-  type        String   // e.g., "New", "Regular", "VIP"
-  Merchant    Merchant @relation(fields: [merchantId], references: [id])
+  id           String   @id
+  userId       String
+  merchantId   String
+  type         String   // e.g., "New", "Regular", "VIP"
+  needsRefresh Boolean  @default(true)
+  Merchant     Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([needsRefresh])
 }
 
 // Pre-computed eligibility — one row per user/offer pair.
