@@ -85,17 +85,44 @@ export class EligibilityService {
       }
     }
 
-    // Atomically replace the user's eligibility rows
-    await this.prisma.$transaction([
-      this.prisma.userOfferEligibility.deleteMany({ where: { userId } }),
-      this.prisma.userOfferEligibility.createMany({
-        data: eligible.map((e) => ({
-          id: `${userId}:${e.offerId}:${e.offerType}`,
+    const deleteWhere = eligible.length > 0
+      ? {
           userId,
-          offerId: e.offerId,
-          offerType: e.offerType,
-          merchantId: e.merchantId,
-        })),
+          NOT: {
+            OR: eligible.map((e) => ({
+              offerId: e.offerId,
+              offerType: e.offerType,
+            })),
+          },
+        }
+      : { userId }
+
+    await this.prisma.$transaction([
+      this.prisma.userOfferEligibility.deleteMany({ where: deleteWhere }),
+      ...eligible.map((e) =>
+        this.prisma.userOfferEligibility.upsert({
+          where: {
+            userId_offerId_offerType: {
+              userId,
+              offerId: e.offerId,
+              offerType: e.offerType,
+            },
+          },
+          update: {
+            merchantId: e.merchantId,
+          },
+          create: {
+            id: `${userId}:${e.offerId}:${e.offerType}`,
+            userId,
+            offerId: e.offerId,
+            offerType: e.offerType,
+            merchantId: e.merchantId,
+          },
+        }),
+      ),
+      this.prisma.customerType.updateMany({
+        where: { userId, needsRefresh: true },
+        data: { needsRefresh: false },
       }),
     ])
 

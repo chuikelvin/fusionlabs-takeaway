@@ -2,7 +2,6 @@
 
 type AnyService = any
 
-// Minimal stubs â€” we test pure logic, not DB/Redis wiring
 const makeService = (prismaData: {
   customerTypes?: { merchantId: string; type: string }[]
   cashbacks?: { id: string; merchantId: string; eligibleCustomerTypes: string[] }[]
@@ -10,7 +9,10 @@ const makeService = (prismaData: {
   loyaltyPrograms?: { id: string; merchantId: string | null; LoyaltyTiers: { minCustomerType: string }[] }[]
 }) => {
   const prisma = {
-    customerType: { findMany: jest.fn().mockResolvedValue(prismaData.customerTypes ?? []) },
+    customerType: {
+      findMany: jest.fn().mockResolvedValue(prismaData.customerTypes ?? []),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     cashbackConfiguration: {
       findMany: jest.fn().mockResolvedValue(prismaData.cashbacks ?? []),
       fields: { netCashbackBudget: 'netCashbackBudget' },
@@ -24,8 +26,8 @@ const makeService = (prismaData: {
       fields: { pointsIssuedLimit: 'pointsIssuedLimit' },
     },
     userOfferEligibility: {
-      deleteMany: jest.fn().mockResolvedValue({}),
-      createMany: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      upsert: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
     },
     $transaction: jest.fn().mockImplementation((ops: Promise<unknown>[]) => Promise.all(ops)),
@@ -39,6 +41,11 @@ const makeService = (prismaData: {
   return new EligibilityService(prisma, redis)
 }
 
+const getUpsertedOfferIds = (svc: AnyService): string[] => {
+  const upsertCalls = (svc as AnyService).prisma.userOfferEligibility.upsert.mock.calls
+  return upsertCalls.map((call: any[]) => call[0].where.userId_offerId_offerType.offerId)
+}
+
 describe('EligibilityService', () => {
   describe('isTypeEligible (via computeAndStoreEligibility)', () => {
     it('includes cashback with eligibleCustomerTypes "All" for any user', async () => {
@@ -47,8 +54,8 @@ describe('EligibilityService', () => {
         cashbacks: [{ id: 'cb-1', merchantId: 'merchant-b', eligibleCustomerTypes: ['All'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'cb-1')).toBe(true)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).toContain('cb-1')
     })
 
     it('includes cashback with "NonCustomer" when user has no relation with that merchant', async () => {
@@ -57,8 +64,8 @@ describe('EligibilityService', () => {
         cashbacks: [{ id: 'cb-non', merchantId: 'merchant-b', eligibleCustomerTypes: ['NonCustomer'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'cb-non')).toBe(true)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).toContain('cb-non')
     })
 
     it('excludes cashback with "NonCustomer" when user is a customer of that merchant', async () => {
@@ -67,8 +74,8 @@ describe('EligibilityService', () => {
         cashbacks: [{ id: 'cb-non', merchantId: 'merchant-a', eligibleCustomerTypes: ['NonCustomer'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'cb-non')).toBe(false)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('cb-non')
     })
 
     it('includes cashback when user type matches eligibleCustomerTypes', async () => {
@@ -77,8 +84,8 @@ describe('EligibilityService', () => {
         cashbacks: [{ id: 'cb-vip', merchantId: 'merchant-a', eligibleCustomerTypes: ['Vip'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'cb-vip')).toBe(true)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).toContain('cb-vip')
     })
 
     it('excludes cashback when user type does not match', async () => {
@@ -87,20 +94,32 @@ describe('EligibilityService', () => {
         cashbacks: [{ id: 'cb-vip', merchantId: 'merchant-a', eligibleCustomerTypes: ['Vip'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'cb-vip')).toBe(false)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('cb-vip')
+    })
+
+    it('sets needsRefresh=false on customerType records after computation', async () => {
+      const svc = makeService({
+        customerTypes: [{ merchantId: 'merchant-a', type: 'Regular' }],
+        cashbacks: [{ id: 'cb-1', merchantId: 'merchant-a', eligibleCustomerTypes: ['All'] }],
+      })
+      await svc.computeAndStoreEligibility('user-1')
+      expect((svc as AnyService).prisma.customerType.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', needsRefresh: true },
+        data: { needsRefresh: false },
+      })
     })
   })
 
-  describe('exclusive offer eligibility â€” null merchantId (global offers)', () => {
+  describe('exclusive offer eligibility — null merchantId (global offers)', () => {
     it('includes global exclusive offer with "All" eligibility for any user', async () => {
       const svc = makeService({
         customerTypes: [],
         exclusives: [{ id: 'ex-global', merchantId: null, eligibleCustomerTypes: ['All'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'ex-global')).toBe(true)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).toContain('ex-global')
     })
 
     it('includes global exclusive offer with "NonCustomer" eligibility', async () => {
@@ -109,8 +128,8 @@ describe('EligibilityService', () => {
         exclusives: [{ id: 'ex-noncust', merchantId: null, eligibleCustomerTypes: ['NonCustomer'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'ex-noncust')).toBe(true)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).toContain('ex-noncust')
     })
 
     it('excludes global exclusive offer targeted at a specific type', async () => {
@@ -119,8 +138,8 @@ describe('EligibilityService', () => {
         exclusives: [{ id: 'ex-vip', merchantId: null, eligibleCustomerTypes: ['Vip'] }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'ex-vip')).toBe(false)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('ex-vip')
     })
   })
 
@@ -135,8 +154,8 @@ describe('EligibilityService', () => {
         }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'lp-1')).toBe(true)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).toContain('lp-1')
     })
 
     it('excludes loyalty program when all tiers require higher type than user has', async () => {
@@ -149,8 +168,8 @@ describe('EligibilityService', () => {
         }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'lp-vip')).toBe(false)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('lp-vip')
     })
 
     it('excludes loyalty programs for merchants the user has no relationship with', async () => {
@@ -163,8 +182,8 @@ describe('EligibilityService', () => {
         }],
       })
       await svc.computeAndStoreEligibility('user-1')
-      const created = (svc as AnyService).prisma.userOfferEligibility.createMany.mock.calls[0][0].data
-      expect(created.some((e: any) => e.offerId === 'lp-other')).toBe(false)
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('lp-other')
     })
   })
 
