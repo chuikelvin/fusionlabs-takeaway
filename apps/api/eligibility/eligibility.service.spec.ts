@@ -111,35 +111,59 @@ describe('EligibilityService', () => {
     })
   })
 
-  describe('exclusive offer eligibility — null merchantId (global offers)', () => {
-    it('includes global exclusive offer with "All" eligibility for any user', async () => {
-      const svc = makeService({
-        customerTypes: [],
-        exclusives: [{ id: 'ex-global', merchantId: null, eligibleCustomerTypes: ['All'] }],
+  describe('exclusive offer eligibility', () => {
+    describe('null merchantId (global offers)', () => {
+      it('includes global exclusive offer with "All" eligibility for any user', async () => {
+        const svc = makeService({
+          customerTypes: [],
+          exclusives: [{ id: 'ex-global', merchantId: null, eligibleCustomerTypes: ['All'] }],
+        })
+        await svc.computeAndStoreEligibility('user-1')
+        const upsertedIds = getUpsertedOfferIds(svc)
+        expect(upsertedIds).toContain('ex-global')
       })
-      await svc.computeAndStoreEligibility('user-1')
-      const upsertedIds = getUpsertedOfferIds(svc)
-      expect(upsertedIds).toContain('ex-global')
+
+      it('includes global exclusive offer with "NonCustomer" eligibility', async () => {
+        const svc = makeService({
+          customerTypes: [],
+          exclusives: [{ id: 'ex-noncust', merchantId: null, eligibleCustomerTypes: ['NonCustomer'] }],
+        })
+        await svc.computeAndStoreEligibility('user-1')
+        const upsertedIds = getUpsertedOfferIds(svc)
+        expect(upsertedIds).toContain('ex-noncust')
+      })
+
+      it('excludes global exclusive offer targeted at a specific type', async () => {
+        const svc = makeService({
+          customerTypes: [],
+          exclusives: [{ id: 'ex-vip', merchantId: null, eligibleCustomerTypes: ['Vip'] }],
+        })
+        await svc.computeAndStoreEligibility('user-1')
+        const upsertedIds = getUpsertedOfferIds(svc)
+        expect(upsertedIds).not.toContain('ex-vip')
+      })
     })
 
-    it('includes global exclusive offer with "NonCustomer" eligibility', async () => {
-      const svc = makeService({
-        customerTypes: [],
-        exclusives: [{ id: 'ex-noncust', merchantId: null, eligibleCustomerTypes: ['NonCustomer'] }],
+    describe('merchant-scoped offers', () => {
+      it('includes merchant-scoped exclusive when user type matches', async () => {
+        const svc = makeService({
+          customerTypes: [{ merchantId: 'merchant-a', type: 'Vip' }],
+          exclusives: [{ id: 'ex-vip', merchantId: 'merchant-a', eligibleCustomerTypes: ['Vip'] }],
+        })
+        await svc.computeAndStoreEligibility('user-1')
+        const upsertedIds = getUpsertedOfferIds(svc)
+        expect(upsertedIds).toContain('ex-vip')
       })
-      await svc.computeAndStoreEligibility('user-1')
-      const upsertedIds = getUpsertedOfferIds(svc)
-      expect(upsertedIds).toContain('ex-noncust')
-    })
 
-    it('excludes global exclusive offer targeted at a specific type', async () => {
-      const svc = makeService({
-        customerTypes: [],
-        exclusives: [{ id: 'ex-vip', merchantId: null, eligibleCustomerTypes: ['Vip'] }],
+      it('excludes merchant-scoped exclusive when user type does not match', async () => {
+        const svc = makeService({
+          customerTypes: [{ merchantId: 'merchant-a', type: 'New' }],
+          exclusives: [{ id: 'ex-vip', merchantId: 'merchant-a', eligibleCustomerTypes: ['Vip'] }],
+        })
+        await svc.computeAndStoreEligibility('user-1')
+        const upsertedIds = getUpsertedOfferIds(svc)
+        expect(upsertedIds).not.toContain('ex-vip')
       })
-      await svc.computeAndStoreEligibility('user-1')
-      const upsertedIds = getUpsertedOfferIds(svc)
-      expect(upsertedIds).not.toContain('ex-vip')
     })
   })
 
@@ -185,6 +209,62 @@ describe('EligibilityService', () => {
       const upsertedIds = getUpsertedOfferIds(svc)
       expect(upsertedIds).not.toContain('lp-other')
     })
+
+    it('skips loyalty program with null merchantId', async () => {
+      const svc = makeService({
+        customerTypes: [{ merchantId: 'merchant-a', type: 'Regular' }],
+        loyaltyPrograms: [{
+          id: 'lp-null',
+          merchantId: null,
+          LoyaltyTiers: [{ minCustomerType: 'New' }],
+        }],
+      })
+      await svc.computeAndStoreEligibility('user-1')
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('lp-null')
+    })
+
+    it('excludes loyalty program when user type is not in ordering map', async () => {
+      const svc = makeService({
+        customerTypes: [{ merchantId: 'merchant-a', type: 'UnknownType' }],
+        loyaltyPrograms: [{
+          id: 'lp-unknown',
+          merchantId: 'merchant-a',
+          LoyaltyTiers: [{ minCustomerType: 'New' }],
+        }],
+      })
+      await svc.computeAndStoreEligibility('user-1')
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('lp-unknown')
+    })
+
+    it('excludes loyalty program when tier minCustomerType is not in ordering map', async () => {
+      const svc = makeService({
+        customerTypes: [{ merchantId: 'merchant-a', type: 'Regular' }],
+        loyaltyPrograms: [{
+          id: 'lp-unknown-tier',
+          merchantId: 'merchant-a',
+          LoyaltyTiers: [{ minCustomerType: 'UnknownTier' }],
+        }],
+      })
+      await svc.computeAndStoreEligibility('user-1')
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('lp-unknown-tier')
+    })
+
+    it('excludes loyalty program when tier is NonCustomer (level 0)', async () => {
+      const svc = makeService({
+        customerTypes: [{ merchantId: 'merchant-a', type: 'Regular' }],
+        loyaltyPrograms: [{
+          id: 'lp-noncust',
+          merchantId: 'merchant-a',
+          LoyaltyTiers: [{ minCustomerType: 'NonCustomer' }],
+        }],
+      })
+      await svc.computeAndStoreEligibility('user-1')
+      const upsertedIds = getUpsertedOfferIds(svc)
+      expect(upsertedIds).not.toContain('lp-noncust')
+    })
   })
 
   describe('getCachedEligibility fallback chain', () => {
@@ -214,6 +294,23 @@ describe('EligibilityService', () => {
         'EX',
         3600,
       )
+    })
+
+    it('falls back to compute on cold start (Redis miss + empty DB)', async () => {
+      const computedRows = [{ offerId: 'cb-1', offerType: 'Cashback', merchantId: 'merchant-a' }]
+      const svc = makeService({
+        customerTypes: [{ merchantId: 'merchant-a', type: 'Regular' }],
+        cashbacks: [{ id: 'cb-1', merchantId: 'merchant-a', eligibleCustomerTypes: ['All'] }],
+      });
+      (svc as AnyService).redis.get = jest.fn().mockResolvedValue(null);
+      (svc as AnyService).prisma.userOfferEligibility.findMany = jest.fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(computedRows)
+
+      const result = await svc.getCachedEligibility('user-1')
+
+      expect(result).toEqual(computedRows)
+      expect((svc as AnyService).prisma.userOfferEligibility.findMany).toHaveBeenCalledTimes(2)
     })
   })
 })

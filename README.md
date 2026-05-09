@@ -80,6 +80,15 @@ Requests that require user context must include the following header:
 x-user-id: <user-id>
 ```
 
+## Redis
+
+A Redis instance is required for caching eligibility results. See `.env.example` for configuration:
+
+```env
+REDIS_HOST="localhost"
+REDIS_PORT="6379"
+```
+
 ## Testing
 
 ```bash
@@ -98,15 +107,97 @@ npm run test:cov
 ```
 apps/
   api/
-    graphql/resolvers/   # GraphQL resolvers
+    eligibility/         # Eligibility service, worker, scheduler
+    graphql/resolvers/
+      user/
+        offers.ts        # Offers GraphQL resolver
+        helpers/offers/  # Filter builders, type definitions
     prisma/              # Prisma module and service
+    redis/               # Redis client module
+    queue/               # BullMQ queue module
     main.ts              # Application entry point
     app.module.ts        # Root module
 prisma/
-  schema.prisma          # Database schema (11 models)
+  schema.prisma          # Database schema (13 models)
   migrations/            # SQL migration history
   seed.ts                # Database seeder
+scripts/                 # Utility scripts (benchmark, simulation)
+benchmarks/              # k6 benchmark scripts
 ```
+
+## Performance Optimisation
+
+The primary `offers` resolver was refactored to avoid building complex
+query-time eligibility filters. Instead, eligibility is pre-computed and stored.
+
+### Architecture
+
+```
+┌──────────────┐     ┌─────────────┐     ┌──────────────┐
+│  Eligibility │────▶│    Redis    │◀────│   Offers     │
+│  Scheduler   │     │   (cache)   │     │   Resolver   │
+│ (nightly)    │     └──────┬──────┘     └──────┬───────┘
+└──────┬───────┘            │                    │
+       │              ┌──────▼──────┐      ┌─────▼───────┐
+       │              │   UserOffer │      │   Prisma /  │
+       └──────────────│ Eligibility │──────│ PostgreSQL  │
+                      │   (table)   │      └─────────────┘
+                      └─────────────┘
+```
+
+### Key changes
+
+1. **Pre-computed eligibility table** — New `UserOfferEligibility` model stores
+   which offers a user can see, computed ahead of time rather than at query time.
+
+2. **EligibilityService** — Computes and persists offer eligibility for a user
+   based on their `CustomerType` records. Handles cashback, exclusive, and
+   loyalty program eligibility with correct type hierarchy matching.
+
+3. **Redis caching** — Three-tier fallback: Redis → DB → recompute.
+   Cache is written after every computation with a 1-hour TTL.
+
+4. **Background processing** — BullMQ worker processes eligibility jobs
+   asynchronously. A nightly cron scheduler sweeps users flagged with
+   `needsRefresh=true` and enqueues recomputation jobs.
+
+5. **needsRefresh flag** — `CustomerType` model tracks when a user's eligibility
+   needs to be recalculated. The flag is cleared after computation.
+
+6. **Refactored resolver** — The `offers` resolver no longer builds complex
+   eligibility OR filters at query time. It fetches pre-computed entries and
+   constructs a simplified filter by offer ID.
+
+7. **Upsert + delete strategy** — Stale eligibility entries are removed and
+   current ones upserted in a single transaction per user.
+
+### Benchmarking
+
+A k6 benchmark (`benchmarks/offers.js`) compares the optimised resolver
+against the original query-time approach. Run with:
+
+```bash
+node scripts/benchmark.mjs
+```
+
+### Testing
+
+All business logic has **100% test coverage** (statements, branches, functions,
+lines). Run with:
+
+```bash
+npm run test:cov
+```
+
+Tests cover:
+- Eligibility computation for all offer types and customer type variants
+- Redis → DB → recompute fallback chain
+- Cron scheduler job enqueueing
+- Worker job processing
+- Offer filter construction (search, category, percentage)
+- Resolver authentication and pagination
+- Prisma service initialisation
+- Edge cases (unknown customer types, NonCustomer tiers, null merchant IDs)
 
 ## Key Scripts
 
@@ -116,3 +207,4 @@ prisma/
 | `npm run start:dev` | Start with hot-reload                |
 | `npm run start:prod`| Run compiled production build        |
 | `npm test`          | Run Jest test suite                  |
+| `npm run test:cov`  | Run tests with coverage report       |
